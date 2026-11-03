@@ -336,7 +336,7 @@ curl -sS -H "Authorization: Bearer $COOLIFY_TOKEN" \
 
 | Variável | Mascarada | Conteúdo |
 |---|---|---|
-| `COOLIFY_URL` | não | URL usada pelos jobs; padrão `http://coolify:8000` (rede Docker), não `https://coolify.local`. |
+| `COOLIFY_URL` | não | URL usada pelos jobs; padrão `http://coolify:8080` (rede Docker), não `https://coolify.local`. |
 | `COOLIFY_TOKEN_B64` | sim | Token do Coolify em base64. O job de deploy decodifica para `COOLIFY_TOKEN`. |
 | `COOLIFY_RESOURCE_UUID` | não | UUID da aplicação/recurso que o deploy deve acionar. |
 | `COOLIFY_RESOURCE_TAG` | não | Alternativa ao UUID: tag de recursos do Coolify. |
@@ -348,9 +348,9 @@ GitLab recusar até o base64, use `--allow-unmasked` ciente de que o valor
 ficará visível nos logs em caso de vazamento. O arquivo local
 `ci/secrets/coolify.env` continua com o token em claro e permissão `0600`.
 
-O padrão `COOLIFY_URL=http://coolify:8000` evita depender de TLS/mkcert:
+O padrão `COOLIFY_URL=http://coolify:8080` evita depender de TLS/mkcert:
 os containers de job estão na rede `coolify`, então `coolify` resolve para o
-container e a porta 8000 não exige CA. Se você configurou o domínio
+container e a porta 8080 não exige CA. Se você configurou o domínio
 `https://coolify.local` no proxy do Coolify, use:
 
 ```bash

@@ -16,7 +16,7 @@
 #                           sem máscara (menos seguro; só para laboratório)
 #   --env ARQUIVO           Arquivo de saída (padrão: ci/secrets/coolify.env)
 #   --no-env                Não carrega o coolify.env existente
-#   --url URL               URL do Coolify usada pelos jobs (padrão: http://coolify:8000)
+#   --url URL               URL do Coolify usada pelos jobs (padrão: http://coolify:8080)
 #   --host-url URL          URL do Coolify vista do host (padrão: http://127.0.0.1:8000)
 #   --gitlab-url URL        URL da API do GitLab (padrão: GITLAB_URL do lab-secrets.env)
 #   --gitlab-resolve H:P:A  Resolve H para A no curl (ex.: gitlab:8443:127.0.0.1)
@@ -96,7 +96,7 @@ if [[ "$LOAD_ENV" -eq 1 ]]; then
   load_env "$ENV_FILE"
 fi
 
-COOLIFY_CI_URL="${COOLIFY_URL:-http://coolify:8000}"
+COOLIFY_CI_URL="${COOLIFY_URL:-http://coolify:8080}"
 COOLIFY_HOST_URL="${COOLIFY_HOST_URL:-http://127.0.0.1:8000}"
 
 # URL usada para registrar as variáveis no GitLab. Por padrão usa GITLAB_URL

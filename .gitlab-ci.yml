@@ -15,7 +15,7 @@ variables:
   GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
   # URL vista de dentro dos containers de job (rede Docker "coolify").
   # Para usar https://coolify.local, sobrescreva e forneça MKCERT_ROOT_CA.
-  COOLIFY_URL: "http://coolify:8000"
+  COOLIFY_URL: "http://coolify:8080"
   # Evita colisão com containers do compose local.
   COMPOSE_PROJECT_NAME: "notes-ci-$CI_PIPELINE_ID"
 
