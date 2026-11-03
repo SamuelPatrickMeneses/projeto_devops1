@@ -1,0 +1,10 @@
+# Overrides usados pelo job "test" do .gitlab-ci.yml (e por execuções locais
+# do profile test que não podem ocupar portas do host).
+#
+# `!reset` exige Docker Compose >= 2.24. O runner usa docker:29-cli, que já
+# traz Compose v5.x.
+services:
+  nginx-dev:
+    ports: !reset []
+  selenium-chrome:
+    ports: !reset []

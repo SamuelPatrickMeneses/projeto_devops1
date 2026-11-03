@@ -1,0 +1,10 @@
+# O contexto dos builds Docker é a raiz do repositório; nada de segredos ou
+# diretórios de runtime deve ir para a imagem.
+.git
+.github
+.env
+.gradle
+**/build
+.idea
+.vscode
+ci

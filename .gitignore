@@ -17,6 +17,13 @@ app/bin/
 
 # --- Environment ---
 .env
+ci/secrets/
+
+# --- GitLab lab (runtime + segredos) ---
+ci/gitlab/
+ci/gitlab-runner/
+ci/ca/key.pem
+ci/ca/*-key.pem
 
 # --- OS ---
 .DS_Store

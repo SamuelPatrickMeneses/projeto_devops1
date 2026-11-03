@@ -1,0 +1,64 @@
+services:
+  gitlab:
+    image: 'gitlab/gitlab-ce:latest'
+    container_name: 'gitlab'
+    hostname: 'gitlab.local'
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'https://gitlab.local:8443'
+
+        # Redireciona HTTP -> HTTPS
+        nginx['redirect_http_to_https'] = true
+
+        # Porta SSH publicada no host (mapeamento 2222:22)
+        gitlab_rails['gitlab_shell_ssh_port'] = 2222
+
+        # Desativa o Let's Encrypt para evitar erros locais tentando validar domínios reais
+        letsencrypt['enable'] = false
+    networks:
+      coolify_net:
+        aliases:
+          - gitlab.local
+    ports:
+      - '${GITLAB_HTTP_PORT:-8081}:80'
+      # O omnibus escuta na porta do external_url (8443) dentro do container.
+      # Mapear 8443:8443 mantém a mesma URL no host e na rede Docker.
+      - '8443:8443'
+      - '2222:22'
+    volumes:
+      - './gitlab/config:/etc/gitlab'
+      - './gitlab/logs:/var/log/gitlab'
+      - './gitlab/data:/var/opt/gitlab'
+      # O CA não pode ser montado como arquivo read-only em trusted-certs:
+      # o reconfigure do Omnibus tenta mover/ajustar permissões e falha com
+      # EROFS. O GitLab usa o cert/key de ssl/ para o HTTPS; o CA local fica
+      # disponível para o runner e para os jobs.
+      - './ca/cert.pem:/etc/gitlab/ssl/gitlab.local.crt:ro'
+      - './ca/key.pem:/etc/gitlab/ssl/gitlab.local.key:ro'
+
+  # DNS local para *.local. Publica apenas em 127.0.0.1 para não expor
+  # o resolvedor na rede. O script dns-local_registre.sh aponta o
+  # systemd-resolved para ele.
+  dnsmasq:
+    image: '4km3/dnsmasq:2.90-r3'
+    container_name: 'dnsmasq'
+    restart: unless-stopped
+    command:
+      - '--no-resolv'
+      - '--server=1.1.1.1'
+      - '--server=8.8.8.8'
+      - '--address=/.local/127.0.0.1'
+      - '--log-queries'
+      - '--log-facility=-'
+    ports:
+      - '127.0.0.1:53:53/udp'
+      - '127.0.0.1:53:53/tcp'
+    networks:
+      coolify_net:
+        aliases:
+          - dns.local
+
+networks:
+  coolify_net:
+    external: true
+    name: coolify

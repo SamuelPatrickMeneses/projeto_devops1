@@ -137,3 +137,22 @@ docker compose --profile prod up -d
 ```
 
 Acessar `http://localhost`.
+
+## CI/CD local (GitLab + Runner + Coolify)
+
+O laboratório completo é orquestrado pelo script na raiz:
+
+```bash
+./lab-up.sh
+```
+
+Ele executa, nesta ordem: certificados, GitLab/DNS, setup do lab, DNS do host,
+runner e Coolify. Para pular etapas ou informar o alvo de deploy:
+
+```bash
+./lab-up.sh --uuid <uuid-da-aplicacao>
+./lab-up.sh --tag production
+./lab-up.sh --skip-certs --skip-dns
+```
+
+Detalhes de configuração, pipeline e solução de problemas: [`ci/README.md`](ci/README.md).

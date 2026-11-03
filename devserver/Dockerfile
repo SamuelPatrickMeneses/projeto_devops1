@@ -21,7 +21,10 @@ USER ubuntu
 
 ENV GRADLE_USER_HOME=/home/ubuntu/.gradle-home
 
-RUN ./gradlew clean wrapper --no-daemon --gradle-user-home /home/ubuntu/.gradle-home
+# Pré-cria o runtime/servidor Liberty e baixa as dependências durante o build.
+# O CMD não roda `clean`: o build gerado aqui é reutilizado, evitando que o
+# healthcheck do java-dev expire enquanto o Liberty baixa features no startup.
+RUN ./gradlew :app:libertyCreate --no-daemon --gradle-user-home /home/ubuntu/.gradle-home
 
-CMD ["./gradlew", "clean", ":app:libertyDev", "--no-daemon", "--skipTests", "--gradle-user-home", "$GRADLE_USER_HOME"]
+CMD ["./gradlew", ":app:libertyDev", "--no-daemon", "--skipTests", "--gradle-user-home", "$GRADLE_USER_HOME"]
 
