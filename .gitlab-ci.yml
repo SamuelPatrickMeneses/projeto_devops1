@@ -28,7 +28,6 @@ build:
   cache:
     key:
       files:
-        - gradle/wrapper/gradle-wrapper.properties
         - app/build.gradle
         - gradle/libs.versions.toml
     paths:
