@@ -1,4 +1,5 @@
-services: 
+services:
+
   java-build:
     profiles:
       - "prod"
@@ -11,6 +12,7 @@ services:
       - ./app/build:/home/ubuntu/app/build
       - ./server/server.xml:/home/ubuntu/server/server.xml
     command: ["./gradlew", ":app:build", "--no-daemon", "--gradle-user-home", "/home/ubuntu/.gradle-home", "-x", "test"]
+    restart: "no"
 
   java:
     profiles:
@@ -24,12 +26,18 @@ services:
       - "./.env:/config/server.env"
       - "./server/postgresql-42.7.3.jar:/config/lib/postgresql-42.7.3.jar"
     depends_on:
-      db:
+      db-prod:
         condition: service_healthy
       java-build:
         condition: service_completed_successfully
-    networks: 
-      - internal
+    environment:
+      - DB_HOST=db-prod
+    healthcheck:
+      test: ["CMD-SHELL", "ss -tln | grep -q :8080"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
 
   java-dev:
     profiles:
@@ -47,7 +55,7 @@ services:
         condition: service_healthy
       selenium-chrome:
         condition: service_started
-    networks: 
+    networks:
       - internal
     healthcheck:
       test: ["CMD-SHELL", "ss -tln | grep -q :8080"]
@@ -55,7 +63,6 @@ services:
       timeout: 3s
       retries: 30
       start_period: 60s
-
 
   java-test:
     profiles:
@@ -75,8 +82,8 @@ services:
       nginx-dev:
         condition: service_healthy
       java-dev:
-        condition: service_healthy 
-    networks:      
+        condition: service_healthy
+    networks:
       - internal
     command: ["./gradlew", ":app:test", "--no-daemon", "--gradle-user-home", "/home/ubuntu/.gradle-home"]
 
@@ -85,13 +92,12 @@ services:
     profiles:
       - "dev"
       - "test"
-      - "prod"
     env_file: "./.env"
     environment:
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
-    networks: 
+    networks:
       - internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
@@ -99,22 +105,20 @@ services:
       timeout: 3s
       retries: 5
 
-  nginx-prod:
-    build:
-      context: ./nginx
-      dockerfile: Dockerfile
+  db-prod:
+    image: postgres:latest
     profiles:
       - "prod"
-    volumes:
-      - ./frontend:/usr/share/nginx/html:ro
-      - ./nginx/prod/conf.d:/etc/nginx/conf.d:ro
-    ports:
-      - "80:80"
-    depends_on:
-      java:
-        condition: service_started
-    networks: 
-      - internal
+    env_file: "./.env"
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
 
   nginx-dev:
     profiles:
@@ -128,18 +132,17 @@ services:
       - ./nginx/dev/conf.d:/etc/nginx/conf.d:ro
     ports:
       - "80:80"
-    networks: 
+    networks:
       - internal
     depends_on:
       java-dev:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "ss -tln | grep -q :80"]
-      interval: 10s     
-      timeout: 3s      
-      retries: 15      
+      interval: 10s
+      timeout: 3s
+      retries: 15
       start_period: 10s
-
 
   selenium-chrome:
     profiles:
