@@ -23,6 +23,9 @@
 #   --uuid UUID             UUID do recurso/aplicação no Coolify
 #   --tag TAG               Tag de recursos no Coolify (alternativa ao UUID)
 #   --token-name NOME       Nome do token no Coolify (padrão: gitlab-ci-deploy)
+#   --abilities LISTA       Abilities separadas por vírgula
+#                           (padrão: read,write,deploy)
+#   --write                 Adiciona a ability write à lista
 #   --days N                Expiração em dias (padrão: nunca)
 #   --user-email EMAIL      Usuário dono do token (padrão: primeiro usuário)
 #   --team-id ID            Time do token (padrão: primeiro time do usuário)
@@ -49,6 +52,9 @@ ALLOW_UNMASKED=0
 
 COOLIFY_CONTAINER="${COOLIFY_CONTAINER:-coolify}"
 COOLIFY_TOKEN_NAME="${COOLIFY_TOKEN_NAME:-gitlab-ci-deploy}"
+COOLIFY_TOKEN_ABILITIES="${COOLIFY_TOKEN_ABILITIES:-read,write,deploy,delete}"
+COOLIFY_TOKEN_WRITE=0
+ALLOWED_TOKEN_ABILITIES="read read:sensitive write write:sensitive deploy delete root"
 COOLIFY_TOKEN_DAYS="${COOLIFY_TOKEN_DAYS:-}"
 COOLIFY_USER_EMAIL="${COOLIFY_USER_EMAIL:-}"
 COOLIFY_TEAM_ID="${COOLIFY_TEAM_ID:-}"
@@ -63,8 +69,28 @@ ok()   { printf '✅ %s\n' "$*"; }
 warn() { printf '⚠️  %s\n' "$*" >&2; }
 die()  { printf '❌ %s\n' "$*" >&2; exit 1; }
 
+normalize_abilities() {
+  local raw="$1" item out=""
+  local -a parts
+  IFS=',' read -r -a parts <<< "$raw"
+  for item in "${parts[@]}"; do
+    item="${item//[[:space:]]/}"
+    [[ -n "$item" ]] || continue
+    case " $ALLOWED_TOKEN_ABILITIES " in
+      *" $item "*) ;;
+      *) die "ability inválida: $item (permitidas: $ALLOWED_TOKEN_ABILITIES)" ;;
+    esac
+    case ",$out," in
+      *",$item,"*) ;;
+      *) out="${out:+$out,}$item" ;;
+    esac
+  done
+  [[ -n "$out" ]] || die "a lista de abilities não pode ficar vazia"
+  printf '%s' "$out"
+}
+
 usage() {
-  sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 # ---------------------------------------------------------------------------
@@ -96,7 +122,7 @@ if [[ "$LOAD_ENV" -eq 1 ]]; then
   load_env "$ENV_FILE"
 fi
 
-COOLIFY_CI_URL="${COOLIFY_URL:-http://coolify:8080}"
+COOLIFY_CI_URL="${COOLIFY_URL:-https://coolify.test}"
 COOLIFY_HOST_URL="${COOLIFY_HOST_URL:-http://127.0.0.1:8000}"
 
 # URL usada para registrar as variáveis no GitLab. Por padrão usa GITLAB_URL
@@ -154,6 +180,12 @@ while [[ $# -gt 0 ]]; do
       COOLIFY_TOKEN_NAME="$2"; shift
       ;;
     --token-name=*) COOLIFY_TOKEN_NAME="${1#--token-name=}" ;;
+    --abilities)
+      [[ $# -ge 2 ]] || die "--abilities exige uma lista"
+      COOLIFY_TOKEN_ABILITIES="$2"; shift
+      ;;
+    --abilities=*) COOLIFY_TOKEN_ABILITIES="${1#--abilities=}" ;;
+    --write) COOLIFY_TOKEN_WRITE=1 ;;
     --days)
       [[ $# -ge 2 ]] || die "--days exige um valor"
       COOLIFY_TOKEN_DAYS="$2"; shift
@@ -184,6 +216,11 @@ done
 COOLIFY_CI_URL="${COOLIFY_CI_URL%/}"
 COOLIFY_HOST_URL="${COOLIFY_HOST_URL%/}"
 GITLAB_API_URL="${GITLAB_API_URL%/}"
+
+if [[ "$COOLIFY_TOKEN_WRITE" -eq 1 ]]; then
+  COOLIFY_TOKEN_ABILITIES="${COOLIFY_TOKEN_ABILITIES},write"
+fi
+COOLIFY_TOKEN_ABILITIES="$(normalize_abilities "$COOLIFY_TOKEN_ABILITIES")" || exit 1
 
 if [[ -n "$COOLIFY_TOKEN_DAYS" && ! "$COOLIFY_TOKEN_DAYS" =~ ^[0-9]+$ ]]; then
   die "--days deve ser um número inteiro"
@@ -236,8 +273,9 @@ token="${COOLIFY_TOKEN:-}"
 
 if [[ "$FORCE" -eq 0 && -n "$token" ]]; then
   log "Reutilizando COOLIFY_TOKEN de $ENV_FILE (use --force para recriar)"
+  warn "O token existente não tem as abilities alteradas; use --force --write para recriar com escrita."
 else
-  log "Criando token '$COOLIFY_TOKEN_NAME' no Coolify..."
+  log "Criando token '$COOLIFY_TOKEN_NAME' no Coolify (abilities: $COOLIFY_TOKEN_ABILITIES)..."
 
   php_code=$(cat <<'PHP'
 $email = getenv('COOLIFY_USER_EMAIL');
@@ -266,7 +304,12 @@ $expires = ($daysRaw !== false && $daysRaw !== '')
     ? now()->addDays((int) $daysRaw)
     : null;
 
-$newToken = $user->createToken($name, ['read', 'deploy'], $expires, (int) $team->id);
+$abilitiesRaw = getenv('COOLIFY_TOKEN_ABILITIES') ?: 'read,write,deploy';
+$abilities = array_values(array_filter(array_map('trim', explode(',', $abilitiesRaw))));
+if (empty($abilities)) { fwrite(STDERR, "NO_ABILITIES\n"); exit(1); }
+
+$newToken = $user->createToken($name, $abilities, $expires, (int) $team->id);
+echo "ABILITIES=".implode(',', $abilities)."\n";
 echo "TOKEN=".$newToken->plainTextToken."\n";
 PHP
 )
@@ -275,6 +318,7 @@ PHP
     -e "COOLIFY_USER_EMAIL=${COOLIFY_USER_EMAIL}" \
     -e "COOLIFY_TEAM_ID=${COOLIFY_TEAM_ID}" \
     -e "COOLIFY_TOKEN_NAME=${COOLIFY_TOKEN_NAME}" \
+    -e "COOLIFY_TOKEN_ABILITIES=${COOLIFY_TOKEN_ABILITIES}" \
     -e "COOLIFY_TOKEN_DAYS=${COOLIFY_TOKEN_DAYS}" \
     -e "COOLIFY_FORCE=${FORCE}" \
     "$COOLIFY_CONTAINER" php artisan tinker --execute="$php_code" 2>&1)" || {
@@ -285,7 +329,7 @@ PHP
   token="$(printf '%s\n' "$token_out" | sed -n 's/^TOKEN=//p' | tail -n 1 | tr -d '\r')"
   [[ "$token" =~ ^[0-9]+\|[^[:space:]]+$ ]] \
     || { printf '%s\n' "$token_out" >&2; die "saída inesperada ao criar o token"; }
-  ok "Token criado (id=${token%%|*}, hash=***)"
+  ok "Token criado (id=${token%%|*}, abilities=$COOLIFY_TOKEN_ABILITIES, hash=***)"
 fi
 
 token_b64="$(printf '%s' "$token" | base64 | tr -d '\n')"

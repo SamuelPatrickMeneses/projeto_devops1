@@ -304,16 +304,40 @@ do container sem depender do DNS do host, informe a URL interna e um
 O script:
 
 1. habilita **API Access** no Coolify (`instance_settings.is_api_enabled`);
-2. cria um token com as abilities `read` e `deploy` via `php artisan tinker`
+2. cria um token com as abilities `read,write,deploy` via `php artisan tinker`
    (não existe um comando `coolify:create-token` no Coolify 4.x);
 3. grava `ci/secrets/coolify.env` com permissão `0600` **antes** de validar;
 4. valida o token em `GET /api/v1/version`;
 5. registra as variáveis no projeto do GitLab usando o PAT de
    `ci/secrets/lab-secrets.env`.
 
+O token padrão inclui `write` para permitir criação de ambientes, projetos e
+outros recursos via API. Para um token de deploy com o mínimo necessário, use
+`--abilities read,deploy`. Para adicionar `write` a uma lista existente, use
+`--write`:
+
+```bash
+# token de provisionamento (padrão, com escrita)
+./ci/coolify-token.sh --uuid <uuid>
+
+# token restrito, apenas leitura e deploy
+./ci/coolify-token.sh --force --abilities read,deploy --uuid <uuid>
+
+# lista explícita
+./ci/coolify-token.sh --force --abilities read,write,deploy --uuid <uuid>
+```
+
 Sem `--force`, um `COOLIFY_TOKEN` já existente no `coolify.env` é reutilizado
-(o valor em claro não é recuperável depois). Use `--force` para revogar/criar
-outro token com o mesmo nome.
+(o valor em claro não é recuperável depois) e as abilities **não são alteradas**.
+Use `--force` para revogar/criar outro token com o mesmo nome. Se o GitLab
+estiver parado, use `--no-register` para trocar o token agora e, depois, rode o
+script sem `--force` para registrar as variáveis no projeto:
+
+```bash
+./ci/coolify-token.sh --force --no-register --uuid <uuid>
+# ... GitLab no ar ...
+./ci/coolify-token.sh --uuid <uuid>
+```
 
 Se o GitLab ainda não estiver pronto, use `--no-register`; depois rode o script
 novamente (sem `--force`) para registrar as variáveis:

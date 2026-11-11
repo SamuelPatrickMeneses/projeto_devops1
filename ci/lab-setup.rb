@@ -10,7 +10,7 @@ require 'time'
 
 # ===== Configuração via ENV (com defaults sensatos) =====
 LAB_USER_USERNAME  = ENV.fetch('LAB_USER_USERNAME',  'labuser')
-LAB_USER_EMAIL     = ENV.fetch('LAB_USER_EMAIL',     'labuser@lab.local')
+LAB_USER_EMAIL     = ENV.fetch('LAB_USER_EMAIL',     'labuser@lab.test')
 LAB_USER_NAME      = ENV.fetch('LAB_USER_NAME',      'Lab User')
 LAB_USER_PASSWORD  = ENV.fetch('LAB_USER_PASSWORD',  'LabPass123!')
 
@@ -34,7 +34,7 @@ SSH_KEY_TITLE      = ENV.fetch('LAB_SSH_KEY_TITLE', 'lab-setup')
 OUTPUT_FILE        = ENV.fetch('LAB_OUTPUT_FILE', '/tmp/lab-secrets.env')
 FORCE_RECREATE     = ENV['LAB_FORCE_RECREATE'] == 'true'
 
-# external_url configurado no omnibus (ex.: https://gitlab.local:8443)
+# external_url configurado no omnibus (ex.: https://gitlab.test:8443)
 GITLAB_URL         = ENV.fetch('LAB_GITLAB_URL', Gitlab.config.gitlab.url).sub(%r{/+\z}, '')
 
 # URL usada por containers na rede Docker "coolify" (nome do container/alias).

@@ -1,11 +1,14 @@
-# --- Gradle ---
+# --- Gradle / Java ---
 .gradle/
-build/
+**/build/
 app/bin/
-*/build/
+out/
+target/
+*.class
 *.jar
 !gradle/wrapper/gradle-wrapper.jar
-# --- IDE ---
+
+# --- IDE / editores ---
 .idea/
 *.iml
 .vscode/
@@ -14,22 +17,32 @@ app/bin/
 .classpath
 *.swp
 *.swo
+*~
 
-# --- Environment ---
+# --- Ambiente / segredos ---
 .env
+.env.*
 ci/secrets/
 
 # --- GitLab lab (runtime + segredos) ---
 ci/gitlab/
 ci/gitlab-runner/
-ci/ca/key.pem
-ci/ca/*-key.pem
+ci/ca/*
+!ci/ca/.gitkeep
+!ci/ca/z-test-certs.yaml
+ci/z-local-certs.yaml
+
+# --- Logs / temporários ---
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+temp.sh
+gradle.zip
+temp.mf
 
 # --- OS ---
 .DS_Store
 Thumbs.db
-
-# --- Project-specific ---
-gradle.zip
-temp.mf
 .bash_history

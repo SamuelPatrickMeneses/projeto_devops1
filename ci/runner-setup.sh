@@ -11,7 +11,7 @@
 #
 # O registro usa GITLAB_INTERNAL_URL (ex.: https://gitlab:8443) quando ela
 # existe, pois o registro acontece em um container na rede "coolify". O host
-# continua usando GITLAB_URL (ex.: https://gitlab.local:8443).
+# continua usando GITLAB_URL (ex.: https://gitlab.test:8443).
 #
 # Uso:
 #   ./ci/runner-setup.sh [opções]
@@ -239,7 +239,7 @@ if [[ "$container_exists" -eq 0 ]]; then
     --name "$RUNNER_CONTAINER" \
     --restart always \
     --network "$RUNNER_NETWORK" \
-    --hostname gitlab-runner.local \
+    --hostname gitlab-runner.test \
     -v "${RUNNER_CONFIG_DIR}:/etc/gitlab-runner" \
     -v "${RUNNER_BUILDS}:${RUNNER_BUILDS}" \
     -v /var/run/docker.sock:/var/run/docker.sock \

@@ -1,10 +1,53 @@
-# O contexto dos builds Docker é a raiz do repositório; nada de segredos ou
-# diretórios de runtime deve ir para a imagem.
+# O contexto dos builds Docker é a raiz do repositório; nada de segredos,
+# runtime do laboratório ou artefatos de build deve ir para a imagem.
+
+# --- Git / CI ---
 .git
+.gitignore
+.gitattributes
 .github
+.gitlab-ci.yml
+
+# --- Ambiente / segredos ---
+# Não ignore example.env: app/build.gradle usa esse arquivo no libertyCreate.
 .env
+.env.*
+ci
+
+# --- Gradle / Java ---
 .gradle
+**/.gradle
 **/build
+*.class
+
+# --- Dependências / caches ---
+**/node_modules
+**/.npm
+**/.cache
+
+# --- IDE / editores / OS ---
 .idea
 .vscode
-ci
+.settings
+.project
+.classpath
+*.iml
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# --- Logs / temporários / arquivos auxiliares ---
+**/*.log
+**/*.tmp
+tmp
+temp
+temp.sh
+gradle.zip
+temp.mf
+
+# --- Documentação / metadados que não entram na imagem ---
+README.md
+docs
+opencode.json

@@ -2,28 +2,27 @@ services:
   gitlab:
     image: 'gitlab/gitlab-ce:latest'
     container_name: 'gitlab'
-    hostname: 'gitlab.local'
+    hostname: 'gitlab.test'
     environment:
       GITLAB_OMNIBUS_CONFIG: |
-        external_url 'https://gitlab.local:8443'
+        external_url 'https://gitlab.test'
 
-        # Redireciona HTTP -> HTTPS
-        nginx['redirect_http_to_https'] = true
+        # GitLab escuta HTTP (porta 80) internamente; TLS fica no Traefik
+        nginx['listen_port'] = 80
+        nginx['listen_https'] = false
+        nginx['redirect_http_to_https'] = false
 
-        # Porta SSH publicada no host (mapeamento 2222:22)
+        # SSH continua direto no host
         gitlab_rails['gitlab_shell_ssh_port'] = 2222
 
-        # Desativa o Let's Encrypt para evitar erros locais tentando validar domínios reais
         letsencrypt['enable'] = false
     networks:
       coolify_net:
         aliases:
-          - gitlab.local
+          - gitlab.test
     ports:
-      - '${GITLAB_HTTP_PORT:-8081}:80'
       # O omnibus escuta na porta do external_url (8443) dentro do container.
       # Mapear 8443:8443 mantém a mesma URL no host e na rede Docker.
-      - '8443:8443'
       - '2222:22'
     volumes:
       - './gitlab/config:/etc/gitlab'
@@ -33,10 +32,10 @@ services:
       # o reconfigure do Omnibus tenta mover/ajustar permissões e falha com
       # EROFS. O GitLab usa o cert/key de ssl/ para o HTTPS; o CA local fica
       # disponível para o runner e para os jobs.
-      - './ca/cert.pem:/etc/gitlab/ssl/gitlab.local.crt:ro'
-      - './ca/key.pem:/etc/gitlab/ssl/gitlab.local.key:ro'
+      - './ca/cert.pem:/etc/gitlab/ssl/gitlab.test.crt:ro'
+      - './ca/key.pem:/etc/gitlab/ssl/gitlab.test.key:ro'
 
-  # DNS local para *.local. Publica apenas em 127.0.0.1 para não expor
+  # DNS local para *.test. Publica apenas em 127.0.0.1 para não expor
   # o resolvedor na rede. O script dns-local_registre.sh aponta o
   # systemd-resolved para ele.
   dnsmasq:
@@ -47,7 +46,7 @@ services:
       - '--no-resolv'
       - '--server=1.1.1.1'
       - '--server=8.8.8.8'
-      - '--address=/.local/127.0.0.1'
+      - '--address=/.test/127.0.0.1'
       - '--log-queries'
       - '--log-facility=-'
     ports:
@@ -56,7 +55,7 @@ services:
     networks:
       coolify_net:
         aliases:
-          - dns.local
+          - dns.test
 
 networks:
   coolify_net:

@@ -10,7 +10,7 @@
 #   ./ci/coolify-create-admin.sh [opções]
 #
 # Opções:
-#   --email EMAIL           Email do admin (padrão: admin@coolify.local)
+#   --email EMAIL           Email do admin (padrão: admin@coolify.test)
 #   --password SENHA        Senha do admin (padrão: gera uma senha aleatória)
 #   --name NOME             Nome exibido (padrão: Coolify Admin)
 #   --env ARQUIVO           Arquivo de saída (padrão: ci/secrets/coolify-admin.env)
@@ -23,7 +23,7 @@
 #
 # Exemplos:
 #   ./ci/coolify-create-admin.sh
-#   COOLIFY_ADMIN_EMAIL=admin@lab.local ./ci/coolify-create-admin.sh
+#   COOLIFY_ADMIN_EMAIL=admin@lab.test ./ci/coolify-create-admin.sh
 #   ./ci/coolify-create-admin.sh --force --password 'MinhaSenha!'
 #
 # Pré-requisitos:
@@ -58,7 +58,7 @@ Uso:
   ./ci/coolify-create-admin.sh [opções]
 
 Opções:
-  --email EMAIL           Email do admin (padrão: admin@coolify.local)
+  --email EMAIL           Email do admin (padrão: admin@coolify.test)
   --password SENHA        Senha do admin (padrão: gera uma senha aleatória)
   --name NOME             Nome exibido (padrão: Coolify Admin)
   --env ARQUIVO           Arquivo de saída (padrão: ci/secrets/coolify-admin.env)
@@ -142,7 +142,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 COOLIFY_ADMIN_NAME="${COOLIFY_ADMIN_NAME:-Coolify Admin}"
-COOLIFY_ADMIN_EMAIL="${COOLIFY_ADMIN_EMAIL:-admin@coolify.local}"
+COOLIFY_ADMIN_EMAIL="${COOLIFY_ADMIN_EMAIL:-admin@coolify.test}"
 
 [[ "$COOLIFY_WAIT_TIMEOUT" =~ ^[0-9]+$ ]] \
   || die "--wait-timeout deve ser um número inteiro"

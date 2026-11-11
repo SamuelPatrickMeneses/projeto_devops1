@@ -1,0 +1,31 @@
+tls:
+  certificates:
+    - certFile: /traefik/dynamic/certs/coolify.test.crt
+      keyFile:  /traefik/dynamic/certs/coolify.test.key
+
+http:
+  routers:
+    coolify-panel:
+      rule: "Host(`coolify.test`)"   # Substitua pelo seu domínio real
+      entryPoints:
+        - https
+      service: coolify-panel-svc
+      priority: 100                             # Prioridade alta para vencer rotas geradas automaticamente
+      tls: {}                                   # Usa o certificado do store TLS (o seu customizado)
+    gitlab:
+      rule: "Host(`gitlab.test`)"
+      entryPoints:
+        - https
+      service: gitlab-svc
+      priority: 100
+      tls: {}                    # usa o cert do store TLS correspondente ao Host
+
+  services:
+    coolify-panel-svc:
+      loadBalancer:
+        servers:
+          - url: "http://coolify:8080"         # Nome do container do painel na rede Docker
+    gitlab-svc:
+      loadBalancer:
+        servers:
+          - url: "http://gitlab:80"   # nome do container na rede coolify_net
