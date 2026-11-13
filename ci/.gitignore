@@ -7,3 +7,4 @@ secrets/
 # Mantém o diretório e a config do Traefik no repositório
 !ca/.gitkeep
 !ca/z-test-certs.yaml
+__pycache__/

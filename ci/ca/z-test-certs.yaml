@@ -19,6 +19,16 @@ http:
       service: gitlab-svc
       priority: 100
       tls: {}                    # usa o cert do store TLS correspondente ao Host
+    # HTTP é necessário para o Coolify: getGitRemoteStatus() e
+    # composeFileReadCommands() rodam no host via SSH, e o host resolve
+    # gitlab.test para 127.0.0.1 (Traefik). O helper, na rede coolify,
+    # resolve gitlab.test direto para o container GitLab na porta 80.
+    gitlab-http:
+      rule: "Host(`gitlab.test`)"
+      entryPoints:
+        - http
+      service: gitlab-svc
+      priority: 100
 
   services:
     coolify-panel-svc:

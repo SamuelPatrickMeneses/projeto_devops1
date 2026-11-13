@@ -9,9 +9,9 @@
 #   - rede Docker "coolify";
 #   - CA local do laboratório.
 #
-# O registro usa GITLAB_INTERNAL_URL (ex.: https://gitlab:8443) quando ela
-# existe, pois o registro acontece em um container na rede "coolify". O host
-# continua usando GITLAB_URL (ex.: https://gitlab.test:8443).
+# O registro usa GITLAB_INTERNAL_URL (ex.: http://gitlab) quando ela existe,
+# pois o registro acontece em um container na rede "coolify". O host continua
+# usando GITLAB_URL (ex.: https://gitlab.test).
 #
 # Uso:
 #   ./ci/runner-setup.sh [opções]
@@ -162,6 +162,9 @@ docker network inspect "$RUNNER_NETWORK" >/dev/null 2>&1 \
 # O container de registro e o runner rodam na rede "coolify". Preferimos o
 # nome do container (GITLAB_INTERNAL_URL); GITLAB_URL fica para uso no host.
 RUNNER_GITLAB_URL="${GITLAB_INTERNAL_URL:-$GITLAB_URL}"
+# O GitLab envia a URL de clone baseada no external_url (ex.: https://gitlab.test).
+# Dentro da rede Docker usamos a URL interna para evitar DNS/TLS do host.
+RUNNER_CLONE_URL="${RUNNER_CLONE_URL:-$RUNNER_GITLAB_URL}"
 case "$GITLAB_RUNNER_TOKEN" in
   '<'*) die "GITLAB_RUNNER_TOKEN é um placeholder; rode ./ci/run-lab-setup.sh --force" ;;
 esac
@@ -207,13 +210,21 @@ registered=0
 
 if [[ ! -s "$CONFIG_FILE" ]]; then
   log "Registrando runner '$RUNNER_DESCRIPTION' em $RUNNER_GITLAB_URL..."
+  register_tls_args=()
+  if [[ "$RUNNER_GITLAB_URL" == https://* ]]; then
+    register_tls_args+=(
+      -v "${RUNNER_CA}:/etc/gitlab-runner/certs/ca.crt:ro"
+      --tls-ca-file /etc/gitlab-runner/certs/ca.crt
+    )
+  fi
   docker run --rm \
     --network "$RUNNER_NETWORK" \
     -v "${RUNNER_CONFIG_DIR}:/etc/gitlab-runner" \
-    -v "${RUNNER_CA}:/etc/gitlab-runner/certs/ca.crt:ro" \
+    "${register_tls_args[@]}" \
     "$RUNNER_IMAGE" register \
       --non-interactive \
       --url "$RUNNER_GITLAB_URL" \
+      --clone-url "$RUNNER_CLONE_URL" \
       --token "$GITLAB_RUNNER_TOKEN" \
       --executor docker \
       --docker-image "$RUNNER_DOCKER_IMAGE" \
@@ -222,8 +233,7 @@ if [[ ! -s "$CONFIG_FILE" ]]; then
       --builds-dir "$RUNNER_BUILDS" \
       --docker-volumes /var/run/docker.sock:/var/run/docker.sock \
       --docker-volumes "${RUNNER_BUILDS}:${RUNNER_BUILDS}" \
-      --docker-network-mode "$RUNNER_NETWORK" \
-      --tls-ca-file /etc/gitlab-runner/certs/ca.crt
+      --docker-network-mode "$RUNNER_NETWORK"
   ok "Runner registrado em $CONFIG_FILE"
   registered=1
 else

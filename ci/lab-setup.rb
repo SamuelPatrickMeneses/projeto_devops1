@@ -39,7 +39,7 @@ GITLAB_URL         = ENV.fetch('LAB_GITLAB_URL', Gitlab.config.gitlab.url).sub(%
 
 # URL usada por containers na rede Docker "coolify" (nome do container/alias).
 # O host continua usando GITLAB_URL; o runner usa esta URL no registro.
-GITLAB_INTERNAL_URL = ENV.fetch('LAB_GITLAB_INTERNAL_URL', 'https://gitlab:8443').sub(%r{/+\z}, '')
+GITLAB_INTERNAL_URL = ENV.fetch('LAB_GITLAB_INTERNAL_URL', 'http://gitlab').sub(%r{/+\z}, '')
 
 # ===== Helpers =====
 def log(msg);      $stdout.puts "[lab-setup] #{msg}";       $stdout.flush; end

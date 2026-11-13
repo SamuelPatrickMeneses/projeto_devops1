@@ -25,15 +25,17 @@ def loadEnvFile(name, env_dict = None) :
             key_value = line.strip().split('=', 1)
             if len( key_value) != 2:
                 continue
-            [name, value] = key_value
+            [key, value] = key_value
             value = value.strip("'").strip('"')
             if env_dict == None:
-                os.environ[name] = value 
+                os.environ[key] = value
             else:
-                env_dict[name] = value
+                env_dict[key] = value
 
 TOKEN = None
-REPOSITORY_URL =  None
+# URL acessível tanto pelo host (via proxy/Traefik) quanto pelo helper
+# do Coolify (na rede coolify, o alias gitlab.test aponta para o GitLab).
+REPOSITORY_URL =  'http://gitlab.test/labuser/lab-project.git'
 
 
 def coolify(path, _method = 'GET', _data = None):
@@ -99,8 +101,8 @@ def getAplicationId(name):
                 'docker_compose_location': '/docker-compose.yml',
                 'name': name,
                 'is_static': False,
-                'docker_compose_custom_start_command': 'docker compose --profile prod -d',
-                'pre_deployment_command' : 'touch .env'
+                'docker_compose_custom_start_command': 'docker compose --profile prod up -d',
+                #'pre_deployment_command' : 'touch .env'
 
             }
         )
@@ -111,23 +113,27 @@ def getEnvironmentId(project_uuid, name):
     result = coolify(f'/projects/{project_uuid}/{name}')
     if result == None:
         coolify(
-            path=f'/projects/{project_uuid}/environments', 
+            path=f'/projects/{project_uuid}/environments',
             _method = 'POST',
             _data = {'name': name}
         )
-    return coolify(f'/projects/{project_uuid}/{name}')['uuid']
+        result = coolify(f'/projects/{project_uuid}/{name}')
+    return result['uuid']
 
 def cleanAplications():
-    for app in coolify('/applications'):
+    result = coolify('/applications')
+    if result == None:
+        return
+    for app in result:
         #printObj(app)
+        data = {'uuid': app['uuid']}
+        destination_uuid = (app.get('destination') or {}).get('uuid')
+        if destination_uuid:
+            data['destination_uuid'] = destination_uuid
         coolify(
-                path=f'/applications/{app['uuid']}',
+                path=f"/applications/{app['uuid']}",
                 _method='DELETE',
-                _data={
-                    'uuid': app['uuid'],
-                    'destination_uuid': app['destination']['uuid']
-
-                }
+                _data=data
         )
 
 def addEnvVar(application_uuid, **properts):
@@ -138,12 +144,12 @@ def addEnvVar(application_uuid, **properts):
     )
 
 def deploy(application_uuid, force = False):
+    force_value = 'true' if force else 'false'
     printObj(
        coolify(
-           path=f'/deploy?uuid={application_uuid}&force={'force' if force else 'false'}',
+           path=f'/deploy?uuid={application_uuid}&force={force_value}',
            _method='POST'
        )
-        
     )
 
 if __name__ == '__main__':
@@ -153,7 +159,7 @@ if __name__ == '__main__':
     loadEnvFile('./ci/secrets/lab-secrets.env')
     
     TOKEN = os.getenv('COOLIFY_TOKEN', None)
-    REPOSITORY_URL = os.getenv("PROJECT_HTTP_URL", None)
+    REPOSITORY_URL = os.getenv("PROJECT_HTTP_URL") or REPOSITORY_URL
     print(REPOSITORY_URL)
     cleanAplications()
     
