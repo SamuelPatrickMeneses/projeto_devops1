@@ -6,12 +6,22 @@ services:
     build:
       context: .
       dockerfile: ./devserver/Dockerfile
+    # The build context is baked into the image, so this service does not need
+    # source bind mounts. It writes the WAR and the PostgreSQL driver to named
+    # volumes consumed by the java service.
+    user: root
+    command:
+      - sh
+      - -c
+      - >-
+        ./gradlew :app:build --no-daemon
+        --gradle-user-home /home/ubuntu/.gradle-home -x test &&
+        mkdir -p /out/apps /out/lib &&
+        cp app/build/libs/app.war /out/apps/app.war &&
+        cp server/postgresql-42.7.3.jar /out/lib/postgresql-42.7.3.jar
     volumes:
-      - ./app/src:/home/ubuntu/app/src
-      - ./app/build.gradle:/home/ubuntu/app/build.gradle
-      - ./app/build:/home/ubuntu/app/build
-      - ./server/server.xml:/home/ubuntu/server/server.xml
-    command: ["./gradlew", ":app:build", "--no-daemon", "--gradle-user-home", "/home/ubuntu/.gradle-home", "-x", "test"]
+      - app-war:/out/apps
+      - app-lib:/out/lib
     restart: "no"
 
   java:
@@ -25,10 +35,11 @@ services:
     # ./.env bind mount prevents Docker Compose from creating a directory
     # named .env on the host when the file does not exist yet.
     env_file: "./.env"
+    # server.xml is baked into the server image. The WAR and the PostgreSQL
+    # driver are produced by java-build and shared through named volumes.
     volumes:
-      - "./app/build/libs/app.war:/config/apps/app.war"
-      - "./server/server.xml:/config/server.xml"
-      - "./server/postgresql-42.7.3.jar:/config/lib/postgresql-42.7.3.jar"
+      - app-war:/config/apps:ro
+      - app-lib:/config/lib:ro
     depends_on:
       db-prod:
         condition: service_healthy
@@ -39,7 +50,8 @@ services:
       # The prod profile uses db-prod, while example.env points to db (dev/test).
       - DB_URL=jdbc:postgresql://db-prod:5432/${DB_NAME:-notesdb}
     healthcheck:
-      test: ["CMD-SHELL", "ss -tln | grep -q :8080"]
+      # The Open Liberty image has curl but not ss.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/api/notes >/dev/null"]
       interval: 10s
       timeout: 3s
       retries: 30
@@ -163,3 +175,7 @@ services:
 networks:
   internal:
     driver: bridge
+
+volumes:
+  app-war:
+  app-lib:

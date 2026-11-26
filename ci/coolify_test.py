@@ -83,7 +83,7 @@ def getServerId(name):
     if len(result) > 0 and any(s['name'] == name for s in result):
         return list(filter(lambda s : s['name'] == name, result))[0]['uuid']
 
-def getAplicationId(name):
+def getAplicationId(name, domains = []):
     result = coolify('/applications')
     if result == None or not any(a['name'] == name for a in result):
         
@@ -97,11 +97,13 @@ def getAplicationId(name):
                 'git_repository': REPOSITORY_URL,
                 'git_branch': 'main',
                 'build_pack': 'dockercompose',
-                #'ports_exposes': '8080',
+                'ports_exposes': '8080',
                 'docker_compose_location': '/docker-compose.yml',
                 'name': name,
                 'is_static': False,
+                'docker_compose_custom_build_command': 'docker compose --profile prod build',
                 'docker_compose_custom_start_command': 'docker compose --env-file .env --profile prod up -d',
+                'docker_compose_domains': domains
 
             }
         )
@@ -153,7 +155,12 @@ def deploy(application_uuid, force = False):
 
 if __name__ == '__main__':
     ENVIRONMENT = 'test'
-    
+    docker_compose_domains = [
+        {
+            "name": "java",
+            "domain": "https://todo.test"
+        }
+    ]
     loadEnvFile('./ci/secrets/coolify.env')
     loadEnvFile('./ci/secrets/lab-secrets.env')
     
@@ -165,7 +172,7 @@ if __name__ == '__main__':
     project_uuid = getProjectId(PROJECT_NAME)
     environment_uuid = getEnvironmentId(project_uuid, ENVIRONMENT);
     server_uuid = getServerId('localhost')
-    application_uuid = getAplicationId('ToDo')
+    application_uuid = getAplicationId('ToDo', docker_compose_domains)
 
     envs = {}
     # The Coolify application deploys with the prod profile, so use the
