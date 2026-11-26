@@ -101,8 +101,7 @@ def getAplicationId(name):
                 'docker_compose_location': '/docker-compose.yml',
                 'name': name,
                 'is_static': False,
-                'docker_compose_custom_start_command': 'docker compose --profile prod up -d',
-                #'pre_deployment_command' : 'touch .env'
+                'docker_compose_custom_start_command': 'docker compose --env-file .env --profile prod up -d',
 
             }
         )
@@ -159,7 +158,7 @@ if __name__ == '__main__':
     loadEnvFile('./ci/secrets/lab-secrets.env')
     
     TOKEN = os.getenv('COOLIFY_TOKEN', None)
-    REPOSITORY_URL = os.getenv("PROJECT_HTTP_URL") or REPOSITORY_URL
+    #REPOSITORY_URL = os.getenv("PROJECT_HTTP_URL") or REPOSITORY_URL
     print(REPOSITORY_URL)
     cleanAplications()
     
@@ -169,7 +168,9 @@ if __name__ == '__main__':
     application_uuid = getAplicationId('ToDo')
 
     envs = {}
-    loadEnvFile('example.env', envs)
+    # The Coolify application deploys with the prod profile, so use the
+    # production template (DB_URL points to db-prod, not db).
+    loadEnvFile('example.prod-template.env', envs)
 
     for _key, _value in envs.items():
         addEnvVar(
@@ -177,4 +178,4 @@ if __name__ == '__main__':
                 key = _key,
                 value = _value
             )
-    deploy(application_uuid)
+    deploy(application_uuid, True)

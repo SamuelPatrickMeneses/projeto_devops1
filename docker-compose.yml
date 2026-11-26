@@ -20,10 +20,14 @@ services:
     build:
       context: .
       dockerfile: ./server/Dockerfile
+    # Open Liberty resolves ${DB_URL}, ${DB_USER} and ${DB_PASSWORD} from
+    # environment variables (server.env is not required). Avoiding the
+    # ./.env bind mount prevents Docker Compose from creating a directory
+    # named .env on the host when the file does not exist yet.
+    env_file: "./.env"
     volumes:
       - "./app/build/libs/app.war:/config/apps/app.war"
       - "./server/server.xml:/config/server.xml"
-      - "./.env:/config/server.env"
       - "./server/postgresql-42.7.3.jar:/config/lib/postgresql-42.7.3.jar"
     depends_on:
       db-prod:
@@ -32,6 +36,8 @@ services:
         condition: service_completed_successfully
     environment:
       - DB_HOST=db-prod
+      # The prod profile uses db-prod, while example.env points to db (dev/test).
+      - DB_URL=jdbc:postgresql://db-prod:5432/${DB_NAME:-notesdb}
     healthcheck:
       test: ["CMD-SHELL", "ss -tln | grep -q :8080"]
       interval: 10s
