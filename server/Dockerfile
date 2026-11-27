@@ -14,8 +14,9 @@ COPY --chown=1001:0  ./server/server.xml /config/
 #COPY --chown=1001:0  interim-fixes /opt/ol/fixes/
 
 # Add app
+USER root
 RUN dnf install iproute
-
+USER 1001
 
 EXPOSE 8080
 
