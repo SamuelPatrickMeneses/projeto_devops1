@@ -14,7 +14,7 @@ COPY --chown=1001:0  ./server/server.xml /config/
 #COPY --chown=1001:0  interim-fixes /opt/ol/fixes/
 
 # Add app
-
+RUN dnf install net-tools
 
 
 EXPOSE 8080
