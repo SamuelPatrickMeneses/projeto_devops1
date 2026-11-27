@@ -15,7 +15,7 @@ COPY --chown=1001:0  ./server/server.xml /config/
 
 # Add app
 USER root
-RUN dnf install iproute
+RUN dnf install -y iproute && dnf clean all
 USER 1001
 
 EXPOSE 8080
