@@ -122,7 +122,9 @@ if [[ "$LOAD_ENV" -eq 1 ]]; then
   load_env "$ENV_FILE"
 fi
 
-COOLIFY_CI_URL="${COOLIFY_URL:-https://coolify.test}"
+# URL usada pelos jobs do GitLab. O job roda na rede Docker "coolify",
+# então deve usar o nome do container, não o domínio do host.
+COOLIFY_CI_URL="${COOLIFY_CI_URL:-http://coolify:8080}"
 COOLIFY_HOST_URL="${COOLIFY_HOST_URL:-http://127.0.0.1:8000}"
 
 # URL usada para registrar as variáveis no GitLab. Por padrão usa GITLAB_URL

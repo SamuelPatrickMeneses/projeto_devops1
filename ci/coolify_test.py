@@ -6,6 +6,7 @@ import secrets
 import urllib.request as request
 import os 
 import json
+import base64
 
 import logging
 
@@ -65,6 +66,45 @@ def coolify(path, _method = 'GET', _data = None):
     except request.HTTPError as e:
         print(f"Error code: {e.code}\n in route: {_method} {e.url}\n message: {e.msg}\n")
         return None
+
+def gitlabVariable(key, value, masked=False):
+    """Cria/atualiza uma variável de CI no GitLab sem derrubar o teste."""
+    base = os.getenv('GITLAB_URL')
+    token = os.getenv('GITLAB_PAT')
+    project = os.getenv('GITLAB_PROJECT_ID')
+    if not all([base, token, project]):
+        logging.warning("GitLab URL/PAT/project ausentes; variável %s não registrada.", key)
+        return
+    url = f"{base.rstrip('/')}/api/v4/projects/{project}/variables/{key}"
+    headers = {
+        'PRIVATE-TOKEN': token,
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+    }
+    data = json.dumps({'value': value, 'masked': masked}).encode('utf-8')
+    req = request.Request(url, data=data, headers=headers, method='PUT')
+    try:
+        with request.urlopen(req, timeout=20) as response:
+            response.read()
+        logging.info("Variável GitLab %s atualizada.", key)
+        return
+    except Exception as e:
+        if getattr(e, 'code', None) != 404:
+            logging.warning("Falha ao atualizar variável GitLab %s: %s", key, e)
+            return
+    # A variável ainda não existe: cria no projeto.
+    req = request.Request(
+        f"{base.rstrip('/')}/api/v4/projects/{project}/variables",
+        data=json.dumps({'key': key, 'value': value, 'masked': masked}).encode('utf-8'),
+        headers=headers,
+        method='POST',
+    )
+    try:
+        with request.urlopen(req, timeout=20) as response:
+            response.read()
+        logging.info("Variável GitLab %s criada.", key)
+    except Exception as e:
+        logging.warning("Falha ao criar variável GitLab %s: %s", key, e)
 
 def printObj(obj):
     if obj != None :
@@ -173,6 +213,17 @@ if __name__ == '__main__':
     environment_uuid = getEnvironmentId(project_uuid, ENVIRONMENT);
     server_uuid = getServerId('localhost')
     application_uuid = getAplicationId('ToDo', docker_compose_domains)
+
+    # Mantém o job de deploy do GitLab apontando para a aplicação criada acima.
+    # COOLIFY_URL aqui é a URL interna vista pelos containers do Runner.
+    gitlabVariable('COOLIFY_URL', os.getenv('COOLIFY_CI_URL', 'http://coolify:8080'))
+    gitlabVariable('COOLIFY_RESOURCE_UUID', application_uuid)
+    if os.getenv('COOLIFY_TOKEN'):
+        gitlabVariable(
+            'COOLIFY_TOKEN_B64',
+            base64.b64encode(os.environ['COOLIFY_TOKEN'].encode('utf-8')).decode('ascii'),
+            masked=True,
+        )
 
     envs = {}
     # The Coolify application deploys with the prod profile, so use the
