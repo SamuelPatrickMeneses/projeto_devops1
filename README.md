@@ -1,18 +1,18 @@
 # Notes App
 
-Aplicação de notas com frontend estático, API REST em Jakarta EE (OpenLiberty) e banco PostgreSQL, orquestrada com Docker Compose.
+Aplicação de notas com frontend estático empacotado no WAR, API REST em Jakarta EE (OpenLiberty) e banco PostgreSQL, orquestrada com Docker Compose. Em produção o próprio Open Liberty serve o frontend e a API; nos profiles de desenvolvimento/teste o `nginx-dev` atua como servidor estático e proxy reverso.
 
 ## Rotas
 
 ```
-nginx:80
- ├── / → arquivos estáticos (./frontend)
+Open Liberty (java) :8080
+ ├── / → frontend estático empacotado no WAR (origem: ./frontend)
  │   ├── /              listagem de notas
  │   ├── /new.html      criar nota
  │   ├── /update.html   editar nota (?id=)
  │   └── /show.html     visualizar nota (?id=)
  │
- └── /api/* → proxy reverso para java-dev:8080/api/
+ └── /api/* → JAX-RS (ApplicationPath "/api")
      └── /api/notes
          ├── GET    → findAll()       200
          ├── GET    /{id} → findById()  200 / 204
@@ -20,6 +20,9 @@ nginx:80
          ├── PUT    /{id} → update()    201 / 400
          └── DELETE /{id} → delete()    204
 ```
+
+> Em produção/Coolify não existe nginx: o WAR responde por `/` e `/api/*`.
+> Nos profiles `dev` e `test`, o `nginx-dev` continua na frente do `java-dev`.
 
 ## Dependências
 
@@ -63,7 +66,7 @@ Ordem fixa, compartilha `createdNoteId` via static:
 | 5     | `testDelete`         | DELETE `/api/notes/{id}` → 204             |
 | 6     | `testGetOne_NotFound` | GET `/api/notes/{id}` → 204 (já deletada) |
 
-URL base: `base.uri` (padrão `http://nginx-dev/api`).
+URL base: `base.uri` (padrão `http://nginx-dev/api`). Os testes usam o profile `test`, que ainda sobe o `nginx-dev`; o WAR com frontend empacotado é o caminho usado em produção.
 
 ### NoteAcceptanceTest — Aceitação (Selenium)
 
@@ -131,12 +134,26 @@ Acessar `http://localhost`.
 
 ### Produção
 
+O profile `prod` usa `db-prod`, compila o WAR no `java-build` (incluindo o frontend) e inicia o Open Liberty. Não há nginx nesse profile.
+
 ```bash
-cp example.env .env
-docker compose --profile prod up -d
+cp example.prod-template.env .env
+docker compose --profile prod up -d --build
 ```
 
-Acessar `http://localhost`.
+O serviço `java` não publica porta no host; ele escuta em `8080` na rede interna. Para validar localmente:
+
+```bash
+docker compose --profile prod exec java \
+  curl -fsS http://localhost:8080/api/notes
+```
+
+No laboratório, o acesso externo é feito pelo proxy do Coolify:
+
+```text
+https://todo.test/          → frontend
+https://todo.test/api/notes → API
+```
 
 ## CI/CD local (GitLab + Runner + Coolify)
 
@@ -146,13 +163,19 @@ O laboratório completo é orquestrado pelo script na raiz:
 ./lab-up.sh
 ```
 
-Ele executa, nesta ordem: certificados, GitLab/DNS, setup do lab, DNS do host,
-runner e Coolify. Para pular etapas ou informar o alvo de deploy:
+Ele executa, nesta ordem: certificados, GitLab/DNS, setup do lab (usuário,
+projeto, runner e PAT), configuração do GitLab Runner, verificação/início dos
+containers do Coolify, criação do admin/token e DNS do host. Para pular etapas
+ou informar o alvo de deploy:
 
 ```bash
 ./lab-up.sh --uuid <uuid-da-aplicacao>
-./lab-up.sh --tag production
 ./lab-up.sh --skip-certs --skip-dns
 ```
+
+O projeto do laboratório é criado como público (`LAB_PROJECT_VISIBILITY=public`)
+porque o helper do Coolify clona via HTTP sem credenciais. Para usar um
+repositório privado, configure autenticação no Coolify e sobrescreva essa
+variável.
 
 Detalhes de configuração, pipeline e solução de problemas: [`ci/README.md`](ci/README.md).
