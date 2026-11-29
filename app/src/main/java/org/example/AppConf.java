@@ -15,7 +15,7 @@ import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.spi.InjectionPoint;
 import jakarta.ws.rs.ApplicationPath;
 
-@ApplicationPath("")
+@ApplicationPath("/api")
 @ApplicationScoped
 public class AppConf extends jakarta.ws.rs.core.Application {
 

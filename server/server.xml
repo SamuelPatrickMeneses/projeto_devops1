@@ -41,7 +41,7 @@
         id="app"
         type="war"
         autoStart="true"
-        contextRoot="/api"
+        contextRoot="/"
         name="app"
         location="${server.config.dir}/apps/app.war">
 

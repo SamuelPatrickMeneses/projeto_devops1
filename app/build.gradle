@@ -66,6 +66,11 @@ liberty {
     }
 }
 
+// O WAR também serve o front-end, substituindo o nginx no ambiente de produção.
+war {
+    from('../frontend')
+}
+
 tasks.register('copyExtraLib', Copy) {
     from '../server/postgresql-42.7.3.jar'
     into "${buildDir}/wlp/usr/servers/defaultServer/lib" 
