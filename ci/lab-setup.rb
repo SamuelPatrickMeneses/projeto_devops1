@@ -16,7 +16,10 @@ LAB_USER_PASSWORD  = ENV.fetch('LAB_USER_PASSWORD',  'LabPass123!')
 
 PROJECT_NAME       = ENV.fetch('LAB_PROJECT_NAME',   'lab-project')
 PROJECT_PATH       = ENV.fetch('LAB_PROJECT_PATH',   'lab-project')
-PROJECT_VISIBILITY = ENV.fetch('LAB_PROJECT_VISIBILITY', 'private')
+# O helper do Coolify clona o repositório por HTTP sem credenciais no
+# laboratório, então o projeto precisa ser público. Pode ser sobrescrito por
+# LAB_PROJECT_VISIBILITY quando houver autenticação configurada.
+PROJECT_VISIBILITY = ENV.fetch('LAB_PROJECT_VISIBILITY', 'public')
 
 RUNNER_DESCRIPTION = ENV.fetch('LAB_RUNNER_DESCRIPTION', 'automation-runner')
 RUNNER_TAGS        = ENV.fetch('LAB_RUNNER_TAGS', 'local,docker')
@@ -212,6 +215,12 @@ if project.nil?
   log "Projeto criado: #{project.full_path}"
 else
   log "Projeto já existe: #{project.full_path}"
+  if project.visibility != PROJECT_VISIBILITY
+    unless project.update(visibility: PROJECT_VISIBILITY)
+      fail_lab("falha ao ajustar visibilidade: #{project.errors.full_messages.join('; ')}")
+    end
+    log "Visibilidade do projeto ajustada para '#{PROJECT_VISIBILITY}'"
+  end
 end
 
 # ----- 3. Runner (instance-level) -----
