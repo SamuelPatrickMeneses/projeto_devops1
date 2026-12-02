@@ -163,14 +163,15 @@ O laboratório completo é orquestrado pelo script na raiz:
 ./lab-up.sh
 ```
 
-Ele executa, nesta ordem: certificados, GitLab/DNS, setup do lab (usuário,
-projeto, runner e PAT), configuração do GitLab Runner, verificação/início dos
-containers do Coolify, criação do admin/token e DNS do host. Para pular etapas
-ou informar o alvo de deploy:
+Ele executa, nesta ordem: rede Docker, verificação/início do stack/proxy do
+Coolify, certificados, GitLab/DNS, setup do lab (usuário, projeto, runner e PAT),
+configuração do GitLab Runner, criação do admin/token/servidor local/app e DNS
+do host. Para pular etapas ou informar o alvo de deploy:
 
 ```bash
 ./lab-up.sh --uuid <uuid-da-aplicacao>
 ./lab-up.sh --skip-certs --skip-dns
+./lab-up.sh --trigger-pipeline
 ```
 
 O projeto do laboratório é criado como público (`LAB_PROJECT_VISIBILITY=public`)

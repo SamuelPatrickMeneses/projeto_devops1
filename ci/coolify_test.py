@@ -7,6 +7,7 @@ import urllib.request as request
 import os 
 import json
 import base64
+import sys
 
 import logging
 
@@ -113,9 +114,27 @@ def printObj(obj):
         print('None')
 
 def getProjectId(name):
-    result = coolify('/projects')
-    if len(result) > 0 and any(p['name'] == name for p in result):
-        return list(filter(lambda p : p['name'] == name, result))[0]['uuid']
+    result = coolify('/projects') or []
+    for project in result:
+        if project.get('name') == name:
+            return project['uuid']
+
+    logging.info("Projeto '%s' não existe; criando no Coolify...", name)
+    created = coolify(
+        path='/projects',
+        _method='POST',
+        _data={'name': name},
+    )
+    if isinstance(created, dict) and created.get('uuid'):
+        return created['uuid']
+
+    result = coolify('/projects') or []
+    for project in result:
+        if project.get('name') == name:
+            return project['uuid']
+
+    logging.error("Não foi possível criar/encontrar o projeto '%s'.", name)
+    return None
 
 
 def getServerId(name):
@@ -148,7 +167,8 @@ def getAplicationId(name, domains = []):
             }
         )
         result = coolify('/applications')
-    return list(filter(lambda a : a['name'] == name, result))[0]['uuid']
+        return list(filter(lambda a : a['name'] == name, result))[0]['uuid'], True
+    return list(filter(lambda a : a['name'] == name, result))[0]['uuid'], False
 
 def getEnvironmentId(project_uuid, name):
     result = coolify(f'/projects/{project_uuid}/{name}')
@@ -194,6 +214,10 @@ def deploy(application_uuid, force = False):
     )
 
 if __name__ == '__main__':
+    args = set(sys.argv[1:])
+    ensure_only = '--ensure' in args
+    no_deploy = '--no-deploy' in args
+
     ENVIRONMENT = 'test'
     docker_compose_domains = [
         {
@@ -203,16 +227,26 @@ if __name__ == '__main__':
     ]
     loadEnvFile('./ci/secrets/coolify.env')
     loadEnvFile('./ci/secrets/lab-secrets.env')
-    
+
+    # No host, usa a porta local do Coolify; evita depender do DNS .test.
+    HOST = os.getenv('COOLIFY_HOST_URL', HOST).rstrip('/')
+
     TOKEN = os.getenv('COOLIFY_TOKEN', None)
     #REPOSITORY_URL = os.getenv("PROJECT_HTTP_URL") or REPOSITORY_URL
     print(REPOSITORY_URL)
-    cleanAplications()
+    if not ensure_only:
+        cleanAplications()
     
     project_uuid = getProjectId(PROJECT_NAME)
-    environment_uuid = getEnvironmentId(project_uuid, ENVIRONMENT);
+    if not project_uuid:
+        raise SystemExit(f"não foi possível criar/encontrar o projeto '{PROJECT_NAME}'")
+    environment_uuid = getEnvironmentId(project_uuid, ENVIRONMENT)
     server_uuid = getServerId('localhost')
-    application_uuid = getAplicationId('ToDo', docker_compose_domains)
+    if not server_uuid:
+        raise SystemExit("servidor 'localhost' não encontrado no Coolify")
+    application_uuid, app_created = getAplicationId('ToDo', docker_compose_domains)
+    if not application_uuid:
+        raise SystemExit("não foi possível criar/encontrar a aplicação 'ToDo'")
 
     # Mantém o job de deploy do GitLab apontando para a aplicação criada acima.
     # COOLIFY_URL aqui é a URL interna vista pelos containers do Runner.
@@ -230,10 +264,21 @@ if __name__ == '__main__':
     # production template (DB_URL points to db-prod, not db).
     loadEnvFile('example.prod-template.env', envs)
 
+    existing = coolify(f'/applications/{application_uuid}/envs') or []
+    existing_keys = {
+        entry.get('key')
+        for entry in existing
+        if isinstance(entry, dict) and entry.get('key')
+    }
     for _key, _value in envs.items():
-        addEnvVar(
-                application_uuid,
-                key = _key,
-                value = _value
-            )
-    deploy(application_uuid, True)
+        if app_created or _key not in existing_keys:
+            addEnvVar(
+                    application_uuid,
+                    key = _key,
+                    value = _value
+                )
+
+    if no_deploy:
+        logging.info("Aplicação '%s' pronta; deploy não disparado (--no-deploy).", application_uuid)
+    else:
+        deploy(application_uuid, True)

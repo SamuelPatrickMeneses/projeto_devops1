@@ -68,23 +68,24 @@ sudo systemctl restart systemd-resolved
 ## Subida completa
 
 Na raiz do repositório, o wrapper `lab-up.sh` executa as etapas na ordem
-correta: certificados, GitLab/DNS, setup do lab, DNS do host, runner e
-Coolify.
+correta: rede Docker, stack/proxy do Coolify, certificados, GitLab/DNS, setup
+do lab, runner, admin/token/servidor local/app do Coolify e DNS do host.
 
 ```bash
 ./lab-up.sh
 ./lab-up.sh --uuid <uuid-da-aplicacao>
-./lab-up.sh --tag production
+./lab-up.sh --force
+./lab-up.sh --trigger-pipeline
 ```
 
 Opções úteis:
 
 ```bash
 ./lab-up.sh --skip-certs      # não gera certificados
-./lab-up.sh --regen-certs     # regenera certificados
 ./lab-up.sh --skip-dns        # não altera o DNS do host
 ./lab-up.sh --skip-runner     # não configura o runner
-./lab-up.sh --skip-coolify    # não cria admin/token do Coolify
+./lab-up.sh --skip-coolify    # não inicia stack/admin/token/servidor/app do Coolify
+./lab-up.sh --trigger-pipeline # dispara a pipeline da branch main
 ```
 
 O wrapper usa o `GITLAB_INTERNAL_URL` para o registro do runner (nome do

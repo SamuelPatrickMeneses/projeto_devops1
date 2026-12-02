@@ -63,8 +63,19 @@ sudo cp "${CERT_DIR}/z-test-certs.yaml" "${PROXY_DYNAMIC}/z-local-certs.yaml"
 sudo chmod 644 "${PROXY_CERTS}/coolify.test.crt"
 sudo chmod 600 "${PROXY_CERTS}/coolify.test.key"
 
-echo "🔄 Reiniciando proxy..."
-docker restart coolify-proxy
+proxy_restarted=0
+if docker inspect coolify-proxy >/dev/null 2>&1; then
+  echo "🔄 Reiniciando proxy..."
+  docker restart coolify-proxy
+  proxy_restarted=1
+else
+  echo "⚠️  Container coolify-proxy não existe; os certificados foram copiados."
+  echo "   Inicie/instale o Coolify antes de usar os domínios .test."
+fi
 
 echo "✓ Certificados em ${CAROOT}"
-echo "✓ Proxy reiniciado"
+if [[ "$proxy_restarted" -eq 1 ]]; then
+  echo "✓ Proxy reiniciado"
+else
+  echo "✓ Proxy pendente de inicialização"
+fi

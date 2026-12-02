@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # lab-up.sh — Orquestra todo o laboratório DevOps:
 #
-#   1. Certificados (ci/makeca.sh)
-#   2. Rede Docker "coolify"
-#   3. GitLab + dnsmasq (ci/docker-compose.yml)
-#   4. Setup do GitLab (ci/run-lab-setup.sh): usuário, projeto, runner, PAT
-#   5. GitLab Runner (ci/runner-setup.sh)
-#   6. Coolify: verifica/inicia containers, cria admin e token de deploy
-#   7. DNS do host (ci/dns-local_registre.sh)
+#   1. Rede Docker "coolify"
+#   2. Coolify: inicia stack/proxy (instalação existente em /data/coolify)
+#   3. Certificados (ci/makeca.sh)
+#   4. GitLab + dnsmasq (ci/docker-compose.yml)
+#   5. Setup do GitLab (ci/run-lab-setup.sh): usuário, projeto, runner, PAT
+#   6. GitLab Runner (ci/runner-setup.sh)
+#   7. Coolify: admin, token, servidor local e aplicação de deploy
+#   8. DNS do host (ci/dns-local_registre.sh)
 #
 # Uso:
 #   ./lab-up.sh                              # executa todos os estágios
@@ -15,15 +16,20 @@
 #   ./lab-up.sh --skip-dns                   # não configura DNS do host
 #   ./lab-up.sh --skip-gitlab                # não sobe/configura GitLab
 #   ./lab-up.sh --skip-runner                # não cria/atualiza o runner
-#   ./lab-up.sh --skip-coolify               # não configura admin/token do Coolify
+#   ./lab-up.sh --skip-coolify               # não configura admin/token/app do Coolify
+#   ./lab-up.sh --trigger-pipeline           # dispara a pipeline da branch main
 #   --uuid UUID                              UUID da aplicação Coolify para o deploy
-#   --force                                  Força recriação do token do Coolify
+#   --force                                  Força recriação do admin/token do Coolify
 #   -h, --help                               Esta ajuda
 #
 # Variáveis de ambiente (defaults):
 #   COOLIFY_NETWORK=coolify                  Nome da rede Docker
 #   GITLAB_CONTAINER=gitlab                  Nome do container GitLab
 #   COOLIFY_CONTAINER=coolify                Nome do container Coolify
+#   COOLIFY_SOURCE_DIR=/data/coolify/source  Compose/.env da instalação do Coolify
+#   COOLIFY_PROXY_DIR=/data/coolify/proxy    Compose do proxy Traefik do Coolify
+#   COOLIFY_WAIT_TIMEOUT=180                 Timeout para o Coolify ficar rodando (s)
+#   COOLIFY_SERVER_WAIT_TIMEOUT=120          Timeout da validação SSH do servidor local (s)
 #   COMPOSE_FILE=ci/docker-compose.yml       Compose do GitLab/DNS
 #   PG_TIMEOUT=600                           Timeout PostgreSQL (s)
 #   RAILS_TIMEOUT=300                        Timeout Rails (s)
@@ -38,6 +44,9 @@ cd "$SCRIPT_DIR"
 COOLIFY_NETWORK="${COOLIFY_NETWORK:-coolify}"
 GITLAB_CONTAINER="${GITLAB_CONTAINER:-gitlab}"
 COOLIFY_CONTAINER="${COOLIFY_CONTAINER:-coolify}"
+COOLIFY_SOURCE_DIR="${COOLIFY_SOURCE_DIR:-/data/coolify/source}"
+COOLIFY_PROXY_DIR="${COOLIFY_PROXY_DIR:-/data/coolify/proxy}"
+COOLIFY_WAIT_TIMEOUT="${COOLIFY_WAIT_TIMEOUT:-180}"
 COMPOSE_FILE="${COMPOSE_FILE:-ci/docker-compose.yml}"
 PG_TIMEOUT="${PG_TIMEOUT:-600}"
 RAILS_TIMEOUT="${RAILS_TIMEOUT:-300}"
@@ -49,7 +58,9 @@ SKIP_GITLAB=0
 SKIP_RUNNER=0
 SKIP_COOLIFY=0
 FORCE=0
+TRIGGER_PIPELINE=0
 COOLIFY_RESOURCE_UUID="${COOLIFY_RESOURCE_UUID:-}"
+PIPELINE_URL=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -58,6 +69,7 @@ while [[ $# -gt 0 ]]; do
     --skip-gitlab) SKIP_GITLAB=1 ;;
     --skip-runner) SKIP_RUNNER=1 ;;
     --skip-coolify) SKIP_COOLIFY=1 ;;
+    --trigger-pipeline|--pipeline) TRIGGER_PIPELINE=1 ;;
     --force)      FORCE=1 ;;
     --uuid)
       [[ $# -ge 2 ]] || die "--uuid exige um valor"
@@ -65,7 +77,8 @@ while [[ $# -gt 0 ]]; do
       ;;
     --uuid=*) COOLIFY_RESOURCE_UUID="${1#--uuid=}" ;;
     -h|--help)
-      sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,/^set -euo pipefail$/p' "${BASH_SOURCE[0]}" \
+        | sed '$d' | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) echo "opção desconhecida: $1 (use --help)" >&2; exit 1 ;;
@@ -160,8 +173,62 @@ run_runner() {
 }
 
 # -----------------------------------------------------------------------------
-# 5. Coolify: verifica/inicia containers
+# 5. Coolify: inicia stack/proxy e verifica containers
 # -----------------------------------------------------------------------------
+start_coolify_stack() {
+  # /data/coolify é 700 e pertence ao UID do container; use sudo para testar.
+  if ! sudo test -f "${COOLIFY_SOURCE_DIR}/docker-compose.yml"; then
+    warn "Compose do Coolify não encontrado em ${COOLIFY_SOURCE_DIR}."
+    return 1
+  fi
+
+  local compose_files=(-f "${COOLIFY_SOURCE_DIR}/docker-compose.yml")
+  if sudo test -f "${COOLIFY_SOURCE_DIR}/docker-compose.prod.yml"; then
+    compose_files+=(-f "${COOLIFY_SOURCE_DIR}/docker-compose.prod.yml")
+  fi
+  local env_args=()
+  if sudo test -f "${COOLIFY_SOURCE_DIR}/.env"; then
+    env_args+=(--env-file "${COOLIFY_SOURCE_DIR}/.env")
+  else
+    warn "Arquivo .env do Coolify não encontrado em ${COOLIFY_SOURCE_DIR}."
+  fi
+
+  log "Iniciando stack do Coolify (${COOLIFY_SOURCE_DIR})..."
+  sudo docker compose --project-directory "${COOLIFY_SOURCE_DIR}" \
+    "${compose_files[@]}" "${env_args[@]}" up -d \
+    || return 1
+  ok "Stack do Coolify iniciado."
+}
+
+wait_for_coolify() {
+  local deadline=$((SECONDS + COOLIFY_WAIT_TIMEOUT))
+  while (( SECONDS < deadline )); do
+    if docker inspect -f '{{.State.Running}}' "$COOLIFY_CONTAINER" 2>/dev/null | grep -qx true; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+ensure_coolify_proxy() {
+  local proxy_compose="${COOLIFY_PROXY_DIR}/docker-compose.yml"
+  if ! sudo test -f "$proxy_compose"; then
+    warn "Compose do proxy não encontrado em ${COOLIFY_PROXY_DIR}."
+    return 0
+  fi
+  if docker inspect -f '{{.State.Running}}' coolify-proxy 2>/dev/null | grep -qx true; then
+    ok "Container 'coolify-proxy' já está rodando."
+    return 0
+  fi
+  log "Iniciando proxy do Coolify..."
+  if ! sudo docker compose -f "$proxy_compose" up -d; then
+    warn "falha ao iniciar o proxy do Coolify."
+    return 1
+  fi
+  ok "Proxy do Coolify iniciado."
+}
+
 ensure_coolify_running() {
   if [[ "$SKIP_COOLIFY" -eq 1 ]]; then
     return 0
@@ -169,24 +236,38 @@ ensure_coolify_running() {
 
   if docker inspect -f '{{.State.Running}}' "$COOLIFY_CONTAINER" 2>/dev/null | grep -qx true; then
     ok "Container '${COOLIFY_CONTAINER}' já está rodando."
-    return 0
+  else
+    log "Container '${COOLIFY_CONTAINER}' não está rodando. Tentando iniciar o stack do Coolify..."
+    local stack_started=0
+    if start_coolify_stack; then
+      stack_started=1
+    else
+      # Fallback para instalações antigas que ainda tenham containers parados.
+      for c in coolify coolify-db coolify-redis coolify-proxy coolify-sentinel coolify-proxy-error-pages; do
+        if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
+          docker start "$c" >/dev/null 2>&1 || true
+        fi
+      done
+    fi
+
+    # Se o compose não existe e nenhum container foi iniciado, falhe rápido
+    # em vez de aguardar o timeout completo.
+    if [[ "$stack_started" -eq 0 ]] \
+      && ! docker inspect -f '{{.State.Running}}' "$COOLIFY_CONTAINER" 2>/dev/null | grep -qx true; then
+      warn "Container '${COOLIFY_CONTAINER}' não existe e o stack não pôde ser iniciado."
+      warn "Instale o Coolify em ${COOLIFY_SOURCE_DIR} ou ajuste COOLIFY_SOURCE_DIR."
+      return 1
+    fi
   fi
 
-  log "Container '${COOLIFY_CONTAINER}' não está rodando. Tentando iniciar serviços do Coolify..."
-  # Tenta iniciar containers conhecidos do Coolify, se existirem parados.
-  for c in coolify coolify-db coolify-redis coolify-proxy coolify-sentinel coolify-proxy-error-pages; do
-    if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
-      docker start "$c" >/dev/null 2>&1 || true
-    fi
-  done
-
-  if ! docker inspect -f '{{.State.Running}}' "$COOLIFY_CONTAINER" 2>/dev/null | grep -qx true; then
-    warn "Não foi possível iniciar '${COOLIFY_CONTAINER}' automaticamente."
-    warn "Instale o Coolify manualmente (ex.: https://coolify.io/docs) e rode este script novamente."
+  if ! wait_for_coolify; then
+    warn "Container '${COOLIFY_CONTAINER}' não ficou rodando após ${COOLIFY_WAIT_TIMEOUT}s."
+    warn "Verifique ${COOLIFY_SOURCE_DIR} ou instale o Coolify manualmente."
     return 1
   fi
 
-  ok "Serviços do Coolify iniciados."
+  ensure_coolify_proxy || return 1
+  ok "Serviços do Coolify ativos."
 }
 
 # -----------------------------------------------------------------------------
@@ -203,6 +284,7 @@ run_coolify_admin() {
   if [[ -n "${COOLIFY_ADMIN_PASSWORD:-}" ]]; then
     admin_args+=(--password "$COOLIFY_ADMIN_PASSWORD")
   fi
+  [[ "$FORCE" -eq 1 ]] && admin_args+=(--force)
   if ! ./ci/coolify-create-admin.sh "${admin_args[@]}"; then
     die "falha ao criar o admin do Coolify."
   fi
@@ -228,6 +310,40 @@ run_coolify_token() {
 }
 
 # -----------------------------------------------------------------------------
+# 7a. Coolify local server SSH (ci/coolify-local-server.sh)
+# -----------------------------------------------------------------------------
+run_coolify_server() {
+  if [[ "$SKIP_COOLIFY" -eq 1 ]]; then
+    return 0
+  fi
+
+  log "Garantindo acesso SSH do Coolify ao host local..."
+  if ! ./ci/coolify-local-server.sh; then
+    die "falha ao configurar o servidor local do Coolify."
+  fi
+  ok "Servidor local do Coolify acessível."
+}
+
+# -----------------------------------------------------------------------------
+# 7b. Coolify App (ci/coolify_test.py --ensure --no-deploy)
+# -----------------------------------------------------------------------------
+run_coolify_app() {
+  if [[ "$SKIP_COOLIFY" -eq 1 ]]; then
+    return 0
+  fi
+  if [[ -n "$COOLIFY_RESOURCE_UUID" ]]; then
+    warn "COOLIFY_RESOURCE_UUID informado; pulando criação/atualização da aplicação."
+    return 0
+  fi
+
+  log "Criando/atualizando aplicação do laboratório no Coolify..."
+  if ! python3 ci/coolify_test.py --ensure --no-deploy; then
+    die "falha ao criar/atualizar a aplicação no Coolify."
+  fi
+  ok "Aplicação do Coolify pronta."
+}
+
+# -----------------------------------------------------------------------------
 # 8. DNS do host (ci/dns-local_registre.sh)
 # -----------------------------------------------------------------------------
 run_dns() {
@@ -244,6 +360,79 @@ run_dns() {
 }
 
 # -----------------------------------------------------------------------------
+# 9. Pipeline do GitLab (opcional)
+# -----------------------------------------------------------------------------
+run_pipeline() {
+  if [[ "$TRIGGER_PIPELINE" -eq 0 ]]; then
+    return 0
+  fi
+
+  local secrets_file="ci/secrets/lab-secrets.env"
+  [[ -f "$secrets_file" ]] || die "segredos do GitLab não encontrados em $secrets_file"
+  set -a
+  # shellcheck disable=SC1090
+  . "$secrets_file"
+  set +a
+
+  : "${GITLAB_URL:?GITLAB_URL ausente em $secrets_file}"
+  : "${GITLAB_PAT:?GITLAB_PAT ausente em $secrets_file}"
+  : "${GITLAB_PROJECT_ID:?GITLAB_PROJECT_ID ausente em $secrets_file}"
+
+  local base="${GITLAB_URL%/}"
+  local resolve_args=()
+  # A pipeline é disparada pelo host. Para não depender do systemd-resolved
+  # ou de /etc/hosts, resolve o domínio local diretamente para o proxy.
+  case "$base" in
+    https://gitlab.test*) resolve_args+=(--resolve "gitlab.test:443:127.0.0.1") ;;
+    http://gitlab.test*)  resolve_args+=(--resolve "gitlab.test:80:127.0.0.1") ;;
+  esac
+
+  log "Verificando acesso à API do GitLab..."
+  curl --fail-with-body --silent --show-error \
+    --retry 5 --retry-delay 2 --retry-connrefused --max-time 20 \
+    "${resolve_args[@]}" \
+    --header "PRIVATE-TOKEN: $GITLAB_PAT" \
+    --header "Accept: application/json" \
+    "${base}/api/v4/projects/${GITLAB_PROJECT_ID}" >/dev/null \
+    || die "GitLab inacessível em ${base} para disparar a pipeline."
+
+  local response
+  log "Disparando pipeline da branch main no GitLab..."
+  # Não reexecutar o POST em caso de falha de transporte: ele não é idempotente
+  # e poderia criar duas pipelines. A API já foi verificada acima.
+  response="$(curl --fail-with-body --silent --show-error \
+    --max-time 30 \
+    "${resolve_args[@]}" \
+    --request POST \
+    --header "PRIVATE-TOKEN: $GITLAB_PAT" \
+    --header "Accept: application/json" \
+    "${base}/api/v4/projects/${GITLAB_PROJECT_ID}/pipeline?ref=main")" \
+    || die "falha ao disparar a pipeline no GitLab."
+
+  local pipeline_info=""
+  pipeline_info="$(printf '%s' "$response" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+print(data.get("id", "?"), data.get("status", "?"), data.get("web_url", ""))
+' 2>/dev/null)" || true
+
+  local pipeline_id="?"
+  local pipeline_status="created"
+  PIPELINE_URL=""
+  if [[ -n "$pipeline_info" ]]; then
+    read -r pipeline_id pipeline_status PIPELINE_URL <<< "$pipeline_info"
+  fi
+
+  ok "Pipeline disparada: id=${pipeline_id:-?} status=${pipeline_status:-?}"
+  if [[ -n "$PIPELINE_URL" ]]; then
+    printf '   %s\n' "$PIPELINE_URL"
+  else
+    printf '   Resposta do GitLab: %s\n' "$response"
+  fi
+  return 0
+}
+
+# -----------------------------------------------------------------------------
 # Resumo
 # -----------------------------------------------------------------------------
 print_summary() {
@@ -251,11 +440,12 @@ print_summary() {
   ok "Laboratório concluído."
   printf '\n'
   printf 'Estágios executados:\n'
+  [[ "$SKIP_COOLIFY" -eq 0 ]] && printf '  - Coolify stack/proxy: OK\n'
   [[ "$SKIP_CERTS" -eq 0 ]] && printf '  - certificados: OK\n'
   [[ "$SKIP_GITLAB" -eq 0 ]] && printf '  - GitLab + dnsmasq: OK\n'
   [[ "$SKIP_GITLAB" -eq 0 ]] && printf '  - setup do GitLab: OK\n'
   [[ "$SKIP_RUNNER" -eq 0 ]] && printf '  - GitLab Runner: OK\n'
-  [[ "$SKIP_COOLIFY" -eq 0 ]] && printf '  - Coolify admin + token: OK\n'
+  [[ "$SKIP_COOLIFY" -eq 0 ]] && printf '  - Coolify admin + token + servidor + app: OK\n'
   [[ "$SKIP_DNS" -eq 0 ]] && printf '  - DNS do host: OK\n'
   printf '\n'
   printf 'Arquivos de segredos (não versionados):\n'
@@ -266,7 +456,11 @@ print_summary() {
   printf 'Próximos passos sugeridos:\n'
   printf '  1. Verificar o runner no GitLab: %s/-/runners\n' "${GITLAB_URL:-https://gitlab.test}"
   printf '  2. Verificar o Coolify: http://127.0.0.1:8000\n'
-  printf '  3. Rodar o pipeline de deploy no GitLab CI\n'
+  if [[ -n "$PIPELINE_URL" ]]; then
+    printf '  3. Pipeline disparada: %s\n' "$PIPELINE_URL"
+  else
+    printf '  3. Rodar o pipeline de deploy no GitLab CI\n'
+  fi
   printf '\n'
 }
 
@@ -275,14 +469,17 @@ print_summary() {
 # -----------------------------------------------------------------------------
 main() {
   ensure_network
+  ensure_coolify_running
   run_certs
   run_gitlab_stack
   run_gitlab_setup
   run_runner
-  ensure_coolify_running
   run_coolify_admin
   run_coolify_token
+  run_coolify_server
+  run_coolify_app
   run_dns
+  run_pipeline
   print_summary
 }
 
