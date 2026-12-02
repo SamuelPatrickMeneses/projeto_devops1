@@ -120,8 +120,9 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 3s
-      timeout: 3s
-      retries: 5
+      timeout: 5s
+      retries: 20
+      start_period: 10s
 
   db-prod:
     image: postgres:latest
@@ -135,8 +136,9 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 3s
-      timeout: 3s
-      retries: 5
+      timeout: 5s
+      retries: 20
+      start_period: 10s
 
   nginx-dev:
     profiles:
