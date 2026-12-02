@@ -75,6 +75,7 @@ do lab, runner, admin/token/servidor local/app do Coolify e DNS do host.
 ./lab-up.sh
 ./lab-up.sh --uuid <uuid-da-aplicacao>
 ./lab-up.sh --force
+./lab-up.sh --push
 ./lab-up.sh --trigger-pipeline
 ```
 
@@ -85,7 +86,9 @@ Opções úteis:
 ./lab-up.sh --skip-dns        # não altera o DNS do host
 ./lab-up.sh --skip-runner     # não configura o runner
 ./lab-up.sh --skip-coolify    # não inicia stack/admin/token/servidor/app do Coolify
-./lab-up.sh --trigger-pipeline # dispara a pipeline da branch main
+./lab-up.sh --push            # envia a main local para o remote GitLab
+./lab-up.sh --trigger-pipeline # envia a main e dispara a pipeline
+./lab-up.sh --no-push         # dispara a pipeline sem enviar código
 ```
 
 O wrapper usa o `GITLAB_INTERNAL_URL` para o registro do runner (nome do

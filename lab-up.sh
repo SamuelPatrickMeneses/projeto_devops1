@@ -17,7 +17,10 @@
 #   ./lab-up.sh --skip-gitlab                # não sobe/configura GitLab
 #   ./lab-up.sh --skip-runner                # não cria/atualiza o runner
 #   ./lab-up.sh --skip-coolify               # não configura admin/token/app do Coolify
-#   ./lab-up.sh --trigger-pipeline           # dispara a pipeline da branch main
+#   ./lab-up.sh --trigger-pipeline           # envia main atual e dispara a pipeline
+#   ./lab-up.sh --push                       # envia main atual sem disparar pipeline
+#   --push                                   Envia a main local para o remote GitLab
+#   --no-push                                Não envia código, mesmo com --trigger-pipeline
 #   --uuid UUID                              UUID da aplicação Coolify para o deploy
 #   --force                                  Força recriação do admin/token do Coolify
 #   -h, --help                               Esta ajuda
@@ -25,6 +28,7 @@
 # Variáveis de ambiente (defaults):
 #   COOLIFY_NETWORK=coolify                  Nome da rede Docker
 #   GITLAB_CONTAINER=gitlab                  Nome do container GitLab
+#   GITLAB_REMOTE=gitlab                     Remote Git de destino do push
 #   COOLIFY_CONTAINER=coolify                Nome do container Coolify
 #   COOLIFY_SOURCE_DIR=/data/coolify/source  Compose/.env da instalação do Coolify
 #   COOLIFY_PROXY_DIR=/data/coolify/proxy    Compose do proxy Traefik do Coolify
@@ -43,6 +47,7 @@ cd "$SCRIPT_DIR"
 
 COOLIFY_NETWORK="${COOLIFY_NETWORK:-coolify}"
 GITLAB_CONTAINER="${GITLAB_CONTAINER:-gitlab}"
+GITLAB_REMOTE="${GITLAB_REMOTE:-gitlab}"
 COOLIFY_CONTAINER="${COOLIFY_CONTAINER:-coolify}"
 COOLIFY_SOURCE_DIR="${COOLIFY_SOURCE_DIR:-/data/coolify/source}"
 COOLIFY_PROXY_DIR="${COOLIFY_PROXY_DIR:-/data/coolify/proxy}"
@@ -59,6 +64,8 @@ SKIP_RUNNER=0
 SKIP_COOLIFY=0
 FORCE=0
 TRIGGER_PIPELINE=0
+PUSH_MAIN=0
+NO_PUSH=0
 COOLIFY_RESOURCE_UUID="${COOLIFY_RESOURCE_UUID:-}"
 PIPELINE_URL=""
 
@@ -70,6 +77,8 @@ while [[ $# -gt 0 ]]; do
     --skip-runner) SKIP_RUNNER=1 ;;
     --skip-coolify) SKIP_COOLIFY=1 ;;
     --trigger-pipeline|--pipeline) TRIGGER_PIPELINE=1 ;;
+    --push)       PUSH_MAIN=1 ;;
+    --no-push)    NO_PUSH=1 ;;
     --force)      FORCE=1 ;;
     --uuid)
       [[ $# -ge 2 ]] || die "--uuid exige um valor"
@@ -85,6 +94,12 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+
+if [[ "$NO_PUSH" -eq 1 ]]; then
+  PUSH_MAIN=0
+elif [[ "$TRIGGER_PIPELINE" -eq 1 ]]; then
+  PUSH_MAIN=1
+fi
 
 log()  { printf '▶ %s\n' "$*"; }
 ok()   { printf '✅ %s\n' "$*"; }
@@ -360,7 +375,41 @@ run_dns() {
 }
 
 # -----------------------------------------------------------------------------
-# 9. Pipeline do GitLab (opcional)
+# 9. Push da main local para o GitLab (opcional)
+# -----------------------------------------------------------------------------
+run_push() {
+  if [[ "$PUSH_MAIN" -eq 0 ]]; then
+    return 0
+  fi
+
+  command -v git >/dev/null 2>&1 || die "git não encontrado"
+  git rev-parse --verify refs/heads/main >/dev/null 2>&1 \
+    || die "branch local 'main' não existe"
+
+  if [[ -n "$(git status --porcelain)" ]]; then
+    warn "há alterações não commitadas; apenas o commit atual da main será enviado."
+  fi
+
+  local target="$GITLAB_REMOTE"
+  if ! git remote get-url "$target" >/dev/null 2>&1; then
+    local secrets_file="ci/secrets/lab-secrets.env"
+    [[ -f "$secrets_file" ]] || die "segredos do GitLab não encontrados em $secrets_file"
+    set -a
+    # shellcheck disable=SC1090
+    . "$secrets_file"
+    set +a
+    target="${PROJECT_SSH_URL:?PROJECT_SSH_URL ausente em $secrets_file}"
+  fi
+
+  log "Enviando main local para ${target}/main (sem disparar pipeline)..."
+  if ! git push -o ci.skip "$target" main:main; then
+    die "falha ao enviar a main para ${target}"
+  fi
+  ok "main enviada para ${target}/main."
+}
+
+# -----------------------------------------------------------------------------
+# 10. Pipeline do GitLab (opcional)
 # -----------------------------------------------------------------------------
 run_pipeline() {
   if [[ "$TRIGGER_PIPELINE" -eq 0 ]]; then
@@ -447,6 +496,7 @@ print_summary() {
   [[ "$SKIP_RUNNER" -eq 0 ]] && printf '  - GitLab Runner: OK\n'
   [[ "$SKIP_COOLIFY" -eq 0 ]] && printf '  - Coolify admin + token + servidor + app: OK\n'
   [[ "$SKIP_DNS" -eq 0 ]] && printf '  - DNS do host: OK\n'
+  [[ "$PUSH_MAIN" -eq 1 ]] && printf '  - push main -> GitLab: OK\n'
   printf '\n'
   printf 'Arquivos de segredos (não versionados):\n'
   printf '  - ci/secrets/lab-secrets.env\n'
@@ -479,6 +529,7 @@ main() {
   run_coolify_server
   run_coolify_app
   run_dns
+  run_push
   run_pipeline
   print_summary
 }

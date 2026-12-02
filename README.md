@@ -171,8 +171,12 @@ do host. Para pular etapas ou informar o alvo de deploy:
 ```bash
 ./lab-up.sh --uuid <uuid-da-aplicacao>
 ./lab-up.sh --skip-certs --skip-dns
+./lab-up.sh --push
 ./lab-up.sh --trigger-pipeline
 ```
+
+O `--trigger-pipeline` envia a `main` local para o remote GitLab antes de
+disparar a pipeline. Use `--no-push` para disparar a pipeline sem enviar código.
 
 O projeto do laboratório é criado como público (`LAB_PROJECT_VISIBILITY=public`)
 porque o helper do Coolify clona via HTTP sem credenciais. Para usar um
